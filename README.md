@@ -1,26 +1,27 @@
 ---
 title: jericore
-description: GitHub Copilot agents for bug reporting, repository checks, and video-to-GIF conversion.
+description: GitHub Copilot agents for bug reporting, repository checks, PR analysis, and video-to-GIF conversion.
 ---
 
 ## Overview
 
-Custom GitHub Copilot agents for VS Code that help with bug reporting, repository checks, and video conversion.
+Custom GitHub Copilot agents for VS Code that help with bug reporting, repository checks, PR summarization, and video conversion.
 
 | Agent | What it does |
 | --- | --- |
 | `bug-task-writer` | Turns a messy bug description into a clean, structured bug report. |
 | `repo-issue-check` | Retrieves open GitHub issues from one or more repositories and returns them as a single summary table. |
 | `dependabot-alert-check` | Retrieves open Dependabot security alerts (critical and high by default) and can separately report dependency-update pull requests. |
+| `pr-summarizer` | Fetches pull requests for a repo/branch (default last 2 weeks), writes a concise summary and a full narrative report, and optionally generates a PR inventory table. Delegates complex PRs to the **PR Detail Analyzer** subagent. |
 | `video-to-gif` | Converts videos into optimized animated GIFs using FFmpeg. |
 
-The GitHub agents do not create, edit, or close issues or alerts. Report files are saved only after you confirm. The video agent creates a GIF when you request a conversion and leaves the source video unchanged.
+The GitHub agents do not create, edit, or close issues, alerts, or pull requests. Report files are saved only after you confirm. The video agent creates a GIF when you request a conversion and leaves the source video unchanged.
 
 ## Requirements
 
 - VS Code with GitHub Copilot Chat and support for custom agents
 - A GitHub account with access to the repositories you want to check
-- A GitHub MCP server connected and authenticated (needed by `repo-issue-check` and `dependabot-alert-check`; not needed by `bug-task-writer`)
+- A GitHub MCP server connected and authenticated (needed by `repo-issue-check`, `dependabot-alert-check`, and `pr-summarizer`; not needed by `bug-task-writer`)
 - FFmpeg and FFprobe installed and available from the command line (needed by `video-to-gif`)
 
 ## Repository layout
@@ -31,11 +32,17 @@ The GitHub agents do not create, edit, or close issues or alerts. Report files a
     bug-task-writer.agent.md
     repo-issue-check.agent.md
     dependabot-alert-check.agent.md
+    pr-summarizer.agent.md
     video-to-gif.agent.md
+    subagents/
+      pr-detail-analyzer.agent.md   ← invoked automatically by pr-summarizer
   skills/
     bug-report-format/
     repo-issue-check/
     dependabot-alert-check/
+    pr-major-additions-summary/
+    pr-full-report/
+    pr-consolidation-table/
     video-to-gif/
       SKILL.md
       scripts/
@@ -45,7 +52,7 @@ The GitHub agents do not create, edit, or close issues or alerts. Report files a
   mcp.json
 ```
 
-Each agent keeps its rules focused and defers detailed behavior to a matching skill in `.github/skills/`. The video-to-GIF skill includes a PowerShell conversion script.
+Each agent keeps its rules focused and defers detailed behavior to a matching skill in `.github/skills/`. The `pr-summarizer` agent uses three skills (`pr-major-additions-summary`, `pr-full-report`, `pr-consolidation-table`) and delegates vague or large PRs to the `pr-detail-analyzer` subagent. The video-to-GIF skill includes a PowerShell conversion script.
 
 ## Setup
 
@@ -137,6 +144,34 @@ It does not invent details. Missing information is shown as "Not provided", and 
 - After the table it asks whether to save. Reports are written to `dependabot-report-DDMMYYSS.md` and are never overwritten.
 - Your token or login needs permission to read Dependabot alerts, and Dependabot alerts must be enabled on the target repository.
 
+### pr-summarizer
+
+```
+[owner/repo] [branch] [from: YYYY-MM-DD] [to: YYYY-MM-DD]
+```
+
+- `repo` is required. `branch` defaults to `main`. The date window defaults to the last 14 days.
+- The agent fetches all matching PRs and collects title, author, state, dates, URL, body, linked issues, and changed files (up to 30 per PR).
+- PRs with vague titles, empty bodies, more than 30 changed files, or more than 800 lines changed are flagged and sent in parallel to the **PR Detail Analyzer** subagent (up to 15 at a time). Results are merged back before writing output.
+- **Default output** (saved under `reports/pr-reports/{repo-name}_{from}_{to}/`):
+  - `01-summary.md` — scannable bullet list of major additions, grouped by theme, with PR refs, authors, and code locations (skill: `pr-major-additions-summary`).
+  - `02-full-report.md` — narrative report with executive overview, per-theme breakdown, per-developer contributions, code hot spots, risks, and open work (skill: `pr-full-report`).
+- **On-demand output** (only when you explicitly ask for a table or inventory):
+  - `03-pr-table.md` — consolidated table with one row per PR: number, title, author, state, category, source location, line counts, and totals (skill: `pr-consolidation-table`).
+- The agent finishes by listing the files produced and a concise recap in chat. It never invents details.
+
+#### PR Detail Analyzer (subagent)
+
+The **PR Detail Analyzer** is invoked automatically by `pr-summarizer` for complex or vague PRs — you do not call it directly. It reads the PR diff via GitHub MCP (focusing on the top 5 files for very large diffs) and returns a compact JSON object containing:
+
+- `category` — `feature`, `fix`, `refactor`, `infra`, `docs`, `deps`, or `other`
+- `summary` — 1–2 factual sentences about what changed and why
+- `locations` — the folders and files most affected
+- `risk_notes` — any breaking changes or migrations; empty string if none
+- `confidence` — `high`, `medium`, or `low`
+
+It never invents behavior. When unsure, it reports `confidence: "low"`.
+
 ### video-to-gif
 
 In Copilot Chat, select `video-to-gif` and provide a video path. You can also specify a start time, duration, output path, width, or frame rate.
@@ -175,6 +210,10 @@ Make sure `dependabot` is included in `X-MCP-Toolsets` in `.vscode/mcp.json`, th
 **403 or 404 when listing alerts**
 
 Dependabot alerts may be disabled for the repository, or your token or login lacks permission to read them.
+
+**PR Detail Analyzer not invoked**
+
+The subagent is only triggered for PRs that `pr-summarizer` flags as needing detail (vague title, empty/short body, >30 files, or >800 lines changed). If no PR meets those criteria the subagent is not called, which is expected behavior.
 
 ## Principles
 
