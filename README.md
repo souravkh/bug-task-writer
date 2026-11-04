@@ -105,6 +105,8 @@ Open Copilot Chat in agent mode and pick an agent from the agent dropdown.
 
 ### bug-task-writer
 
+![bug-task-writer demo](demo/bug%20task%20writer.gif)
+
 Paste anything: a chat message, dictated notes, an error log, a stack trace. The agent returns:
 
 - Title
@@ -173,6 +175,8 @@ The **PR Detail Analyzer** is invoked automatically by `pr-summarizer` for compl
 It never invents behavior. When unsure, it reports `confidence: "low"`.
 
 ### video-to-gif
+
+![video-to-gif demo](demo/video-to-gif%20agent.gif)
 
 In Copilot Chat, select `video-to-gif` and provide a video path. You can also specify a start time, duration, output path, width, or frame rate.
 
